@@ -1,0 +1,251 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Coin Flip Simulator</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            display: flex;
+            justify-content: center;
+            align-items: flex-start;
+            height: 100vh;
+            background-color: #f0f0f0;
+        }
+        .container {
+            text-align: center;
+            width: 90%;
+        }
+        button {
+            padding: 10px 20px;
+            font-size: 16px;
+            cursor: pointer;
+            margin: 5px;
+        }
+        .result {
+            margin-top: 20px;
+            font-size: 20px;
+        }
+        .mean-result, .stddev-result, .total-repeats-result {
+            margin-top: 10px;
+            font-size: 16px;
+        }
+        canvas {
+            margin-top: 20px;
+            width: 100%;
+            height: auto;
+        }
+        .dropdown {
+            margin-top: 20px;
+            font-size: 14px;
+            max-height: 200px;
+            overflow: auto;
+        }
+        .inline-elements {
+            display: flex;
+            align-items: flex-start;
+            justify-content: center;
+            gap: 10px;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>Coin Flip Simulator</h1>
+        <label for="numFlips">Number of flips:</label>
+        <input type="number" style="width: 75px;" id="numFlips" min="1" value="100"><br><br>
+        <label for="numRepeats">Number of repetitions:</label>
+        <input type="number" style="width: 75px;" id="numRepeats" min="1" value="1"><br><br>
+        <label for="probHeads">Probability of heads (0-1):</label>
+        <input type="number" style="width: 75px;" id="probHeads" min="0" max="1" step="0.01" value="0.5"><br><br>
+        <label for="showBinomialPDF">Show Binomial PDF:</label>
+        <input type="checkbox" id="showBinomialPDF" checked onchange="updateChart()"><br><br>
+        <button onclick="flipCoins()">Flip the Coins</button>
+        <button onclick="location.reload()">Reset</button>
+        <div class="mean-result" id="meanResult"></div>
+        <div class="result" id="result"></div>
+        <div class="inline-elements">
+            <span>Samples with</span>
+            <select id="comparison" name="comparison" onchange="updateNumSamples()">
+                <option value="leq">≤</option>
+                <option value="geq">≥</option>
+                <option value="eq">=</option>
+            </select>
+            <input type="number" style="width: 50px;" id="numHeads" min="0" value="0" oninput="updateNumSamples()"> heads:
+            <span id="numSamples"></span>
+        </div>
+<div id="proportionAndProbability"></div>
+
+<div style="display: flex; justify-content: center;">
+    <canvas id="chart" style="max-width: 960px; width: 100%; max-height: 500px"></canvas>
+</div>
+
+<a id="downloadLink" href="#" download="trial_results.txt" style="display:none;">Download Data</a>
+        <canvas id="chart"></canvas>
+    </div>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script>
+        let chart;
+        let headsCounts = [];
+        let numFlips, numRepeats, probHeads;
+        let prevNumFlips = 1, prevProbHeads = 0.5;
+        function flipCoins() {
+            numFlips = document.getElementById("numFlips").value;
+            numRepeats = document.getElementById("numRepeats").value;
+            probHeads = document.getElementById("probHeads").value;
+            if (numFlips < 1 || numRepeats < 1 || probHeads < 0 || probHeads > 1) {
+                alert("Please enter valid values.");
+                return;
+            }
+            if (numFlips != prevNumFlips || probHeads != prevProbHeads) {
+                headsCounts = [];
+                prevNumFlips = numFlips;
+                prevProbHeads = probHeads;
+            }
+            let trialResults = [];
+            for (let i = 0; i < numRepeats; i++) {
+                let headsCount = 0;
+                for (let j = 0; j < numFlips; j++) {
+                    let random = Math.random();
+                    if (random < probHeads) {
+                        headsCount++;
+                    }
+                }
+                headsCounts.push(headsCount);
+                trialResults.push(`Trial ${headsCounts.length}: ${headsCount} heads`);
+            }
+            let meanHeads = headsCounts.reduce((a, b) => a + b, 0) / headsCounts.length;
+            let stdDevHeads = Math.sqrt(headsCounts.reduce((a, b) => a + Math.pow(b - meanHeads, 2), 0) / headsCounts.length);
+            let totalRepeats = headsCounts.length;
+            document.getElementById("meanResult").innerText = `mean: ${meanHeads.toFixed(2)}, s.d.: ${stdDevHeads.toFixed(2)}, Total repetitions: ${totalRepeats}`;
+            updateNumSamples();
+            createDownloadLink(trialResults);
+            plotDistribution();
+        }
+        function createDownloadLink(trialResults) {
+            const blob = new Blob([trialResults.join('\n')], { type: 'text/plain' });
+            const url = URL.createObjectURL(blob);
+            const downloadLink = document.getElementById('downloadLink');
+            downloadLink.href = url;
+            downloadLink.style.display = 'block';
+        }
+        function plotDistribution() {
+            const ctx = document.getElementById('chart').getContext('2d');
+            const counts = {};
+            headsCounts.forEach(count => {
+                counts[count] = (counts[count] || 0) + 1;
+            });
+            const minCount = Math.min(...headsCounts);
+            const maxCount = Math.max(...headsCounts);
+            const labels = Array.from({ length: maxCount - minCount + 1 }, (_, i) => i + minCount);
+            const values = labels.map(label => counts[label] || 0);
+            const binomialPDF = labels.map(k => {
+                return binomialProbability(numFlips, k, probHeads) * headsCounts.length;
+            });
+            const datasets = [{
+                label: 'Frequency of Heads Count',
+                data: values,
+                backgroundColor: 'rgba(75, 192, 192, 0.2)',
+                borderColor: 'rgba(75, 192, 192, 1)',
+                borderWidth: 1
+            }];
+            if (document.getElementById("showBinomialPDF").checked) {
+                datasets.push({
+                    label: 'Binomial PDF',
+                    data: binomialPDF,
+                    type: 'line',
+                    borderColor: 'rgba(255, 99, 132, 1)',
+                    borderWidth: 2,
+                    fill: false
+                });
+            }
+            if (chart) {
+                chart.destroy();
+            }
+            chart = new Chart(ctx, {
+                type: 'bar',
+                data: {
+                    labels: labels,
+                    datasets: datasets
+                },
+                options: {
+                    scales: {
+                        x: {
+                            beginAtZero: true,
+                            ticks: {
+                                stepSize: 1
+                            }
+                        },
+                        y: {
+                            beginAtZero: true
+                        }
+                    }
+                }
+            });
+        }
+        function updateChart() {
+            if (headsCounts.length > 0) {
+                plotDistribution();
+            }
+        }
+        function resetSimulator() {
+            document.getElementById("numFlips").value = 1;
+            document.getElementById("numRepeats").value = 1;
+            document.getElementById("probHeads").value = 0.5;
+            document.getElementById("showBinomialPDF").checked = true;
+            document.getElementById("meanResult").innerText = "";
+            document.getElementById("stddevResult").innerText = "";
+            document.getElementById("totalRepeatsResult").innerText = "";
+            document.getElementById("result").innerText = "";
+            document.getElementById("downloadLink").style.display = 'none';
+            headsCounts = [];
+            prevNumFlips = 1;
+            prevProbHeads = 0.5;
+            if (chart) {
+                chart.destroy();
+            }
+        }
+        function binomialProbability(n, k, p) {
+            return factorial(n) / (factorial(k) * factorial(n - k)) * Math.pow(p, k) * Math.pow(1 - p, n - k);
+        }
+        function factorial(x) {
+            if (x === 0) return 1;
+            let f = 1;
+            for (let i = 1; i <= x; i++) {
+                f *= i;
+            }
+            return f;
+        }
+      
+function updateNumSamples() {
+ const comparison = document.getElementById("comparison").value;
+ const comparisonSymbol = document.getElementById("comparison").options[document.getElementById("comparison").selectedIndex].text;
+ const numHeads = parseInt(document.getElementById("numHeads").value);
+ let count = 0;
+ if (comparison === "leq") {
+ count = headsCounts.filter(h => h <= numHeads).length;
+ } else if (comparison === "geq") {
+ count = headsCounts.filter(h => h >= numHeads).length;
+ } else if (comparison === "eq") {
+ count = headsCounts.filter(h => h === numHeads).length;
+ }
+ const proportion = (count / headsCounts.length).toFixed(4);
+ let theoreticalProbability = 0;
+ if (comparison === "leq") {
+ for (let k = 0; k <= numHeads; k++) {
+ theoreticalProbability += binomialProbability(numFlips, k, probHeads);
+ }
+ } else if (comparison === "geq") {
+ for (let k = numHeads; k <= numFlips; k++) {
+ theoreticalProbability += binomialProbability(numFlips, k, probHeads);
+ }
+ } else if (comparison === "eq") {
+ theoreticalProbability = binomialProbability(numFlips, numHeads, probHeads);
+ }
+ theoreticalProbability = theoreticalProbability.toFixed(4);
+ document.getElementById("numSamples").innerText = `${count}`;
+ document.getElementById("proportionAndProbability").innerText = `portion of samples: ${proportion}; P(X ${comparisonSymbol} ${numHeads})= ${theoreticalProbability}`;
+}
+    </script>
+</body></html>
